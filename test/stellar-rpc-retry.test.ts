@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config } from '../src/config.js'
 import { getLatestLedger, server } from '../src/stellar/rpc.js'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -94,6 +95,32 @@ describe('withRateLimitRetry', () => {
       const doc = readFileSync(`${root}/docs/LOGGING.md`, 'utf8')
       expect(doc).toMatch(/\[rpc\].*exhausted rate-limit retry budget/)
       expect(doc).toMatch(/\|\s*`error`\s*\|/)
+    })
+  })
+
+  // Issue #725: the per-attempt retry line goes through the structured logger,
+  // so it is one JSON object with operation, attempt and delay as fields
+  // instead of an interpolated string.
+  describe('structured per-attempt retry log (issue #725)', () => {
+    it('emits one single-line JSON warn with operation, attempt and delay as fields', async () => {
+      vi.spyOn(server, 'getLatestLedger').mockRejectedValueOnce({ status: 429 }).mockResolvedValueOnce(ok)
+      const result = getLatestLedger()
+      await vi.runAllTimersAsync()
+      await expect(result).resolves.toBe(42)
+
+      const warnCalls = vi.mocked(console.warn).mock.calls
+      expect(warnCalls).toHaveLength(1)
+      const line = String(warnCalls[0]![0])
+      expect(line).not.toContain('\n')
+      expect(JSON.parse(line)).toMatchObject({
+        level: 'warn',
+        msg: '[rpc] rate-limited (429), retrying',
+        operation: 'getLatestLedger',
+        attempt: 1,
+        maxRetries: config.stellar.rpcMaxRetries,
+        delayMs: Math.min(1000, config.stellar.rpcMaxBackoffMs),
+      })
+      expect(typeof JSON.parse(line).time).toBe('string')
     })
   })
 })
