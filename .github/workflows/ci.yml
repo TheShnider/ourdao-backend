@@ -7,6 +7,7 @@ permissions:
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*', '[0-9]*.[0-9]*.[0-9]*']
   pull_request:
     branches: [main]
 
@@ -104,8 +105,8 @@ jobs:
               echo ''
               echo '#### Per-Module Coverage (issue #208)'
               echo ''
-              echo '| module | lines | functions | branches | statements |'
-              echo '| --- | --- | --- | --- | --- |'
+              echo '| module | lines | functions | branches | statements | files |'
+              echo '| --- | --- | --- | --- | --- | --- |'
               node -e '
                 const summary = require("./coverage/coverage-summary.json");
                 const modules = {
@@ -114,42 +115,58 @@ jobs:
                   "src/api/": [],
                   "src/db/": [],
                   "src/stellar/": [],
+                  "src/cache/": [],
+                  "src/lib/": [],
+                  "src root files": [],
+                  "src/other/": [],
+                  "outside src": [],
                 };
-                
-                // Aggregate coverage by module
+
+                function moduleFor(file) {
+                  const normalized = file.replaceAll("\\", "/");
+                  const srcMarker = normalized.lastIndexOf("/src/");
+                  const sourcePath = normalized.startsWith("src/")
+                    ? normalized.slice(4)
+                    : srcMarker >= 0
+                      ? normalized.slice(srcMarker + 5)
+                      : null;
+
+                  if (sourcePath === null) return "outside src";
+                  if (sourcePath === "auth.ts") return "src/auth.ts";
+                  if (!sourcePath.includes("/")) return "src root files";
+
+                  const directory = sourcePath.slice(0, sourcePath.indexOf("/"));
+                  const module = `src/${directory}/`;
+                  return Object.hasOwn(modules, module) ? module : "src/other/";
+                }
+
                 for (const [file, data] of Object.entries(summary)) {
                   if (file === "total") continue;
-                  
-                  for (const [module, files] of Object.entries(modules)) {
-                    if (file.includes(module)) {
-                      files.push(data);
-                      break;
-                    }
-                  }
+                  modules[moduleFor(file)].push(data);
                 }
-                
-                // Calculate and print per-module totals
+
                 for (const [module, files] of Object.entries(modules)) {
                   if (files.length === 0) continue;
-                  
+
                   const totals = { lines: {covered:0, total:0}, functions: {covered:0, total:0},
                                    branches: {covered:0, total:0}, statements: {covered:0, total:0} };
-                  
+
                   for (const file of files) {
                     for (const metric of ["lines", "functions", "branches", "statements"]) {
                       totals[metric].covered += file[metric].covered;
                       totals[metric].total += file[metric].total;
                     }
                   }
-                  
-                  const pcts = {};
+
+                  const formatted = {};
                   for (const metric of ["lines", "functions", "branches", "statements"]) {
-                    pcts[metric] = totals[metric].total > 0 
+                    const pct = totals[metric].total > 0
                       ? ((totals[metric].covered / totals[metric].total) * 100).toFixed(1)
                       : "0.0";
+                    formatted[metric] = `${pct}% (${totals[metric].covered}/${totals[metric].total})`;
                   }
-                  
-                  console.log(`| ${module} | ${pcts.lines}% | ${pcts.functions}% | ${pcts.branches}% | ${pcts.statements}% |`);
+
+                  console.log(`| ${module} | ${formatted.lines} | ${formatted.functions} | ${formatted.branches} | ${formatted.statements} | ${files.length} |`);
                 }
               '
             } >> "$GITHUB_STEP_SUMMARY"
@@ -167,6 +184,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: write
 
     services:
       postgres:
@@ -414,3 +432,38 @@ jobs:
           ")"
           echo "members row(s) derived from the seeded event: $member_count"
           test "$member_count" = 1
+
+      - name: Validate semantic release tag
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ! printf '%s' "$RELEASE_TAG" | grep -Eq '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+            echo "Tag '$RELEASE_TAG' is not a Docker-compatible semantic version" >&2
+            exit 1
+          fi
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish verified image to GHCR
+        if: github.event_name == 'push'
+        env:
+          GHCR_IMAGE: ghcr.io/${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          docker tag "$IMAGE" "$GHCR_IMAGE:$COMMIT_SHA"
+          docker push "$GHCR_IMAGE:$COMMIT_SHA"
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            docker tag "$IMAGE" "$GHCR_IMAGE:$REF_NAME"
+            docker push "$GHCR_IMAGE:$REF_NAME"
+          elif [ "$REF_NAME" = "main" ]; then
+            docker tag "$IMAGE" "$GHCR_IMAGE:latest"
+            docker push "$GHCR_IMAGE:latest"
+          fi

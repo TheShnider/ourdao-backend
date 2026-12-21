@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '../src/config.js'
-import { getLatestLedger, server } from '../src/stellar/rpc.js'
+import { getLatestLedger, getLatestLedgerInfo, getLedgers, server } from '../src/stellar/rpc.js'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 
@@ -170,5 +170,51 @@ describe('getLedgers retry and arguments (issue #745)', () => {
     await vi.runAllTimersAsync()
     expect(await result).toBe(err)
     expect(spy).toHaveBeenCalledTimes(6) // initial attempt + 5 retries
+  })
+})
+
+describe('getLatestLedgerInfo (issue #744)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const response = {
+    sequence: 123,
+    id: 'HASH_123',
+  } as Awaited<ReturnType<typeof server.getLatestLedger>>
+
+  it('maps the RPC sequence and id to sequence and hash', async () => {
+    const spy = vi.spyOn(server, 'getLatestLedger').mockResolvedValue(response)
+
+    await expect(getLatestLedgerInfo()).resolves.toEqual({
+      sequence: 123,
+      hash: 'HASH_123',
+    })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries a rate-limited RPC call and returns the successful ledger info', async () => {
+    const spy = vi.spyOn(server, 'getLatestLedger')
+      .mockRejectedValueOnce({ code: 429 })
+      .mockResolvedValueOnce(response)
+    const result = getLatestLedgerInfo()
+    await vi.runAllTimersAsync()
+
+    await expect(result).resolves.toEqual({ sequence: 123, hash: 'HASH_123' })
+    expect(spy).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry a non-rate-limit RPC error', async () => {
+    const err = new Error('RPC unavailable')
+    const spy = vi.spyOn(server, 'getLatestLedger').mockRejectedValue(err)
+
+    await expect(getLatestLedgerInfo()).rejects.toBe(err)
+    expect(spy).toHaveBeenCalledTimes(1)
   })
 })
