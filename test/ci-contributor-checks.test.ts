@@ -82,4 +82,10 @@ describe('contributor guidance and CI maintenance checks', () => {
     expect(lockedTypesVersion?.split('.')[0]).toBe(supportedMajor)
     expect(contributing).toMatch(/major version of the `@types\/node` devDependency aligned with the lowest Node\.js major supported by `engines\.node`/)
   })
+
+  it('documents the Node.js minimum and the versions exercised by CI', () => {
+    expect(packageJson.engines.node).toBe('>=22')
+    expect(contributing).toMatch(/Node\.js 22\+.*minimum in `package\.json`.*Node\.js 22 and 24/s)
+    expect(contributing).not.toMatch(/Node\.js 20\+/)
+  })
 })

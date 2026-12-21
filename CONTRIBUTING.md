@@ -25,7 +25,7 @@ If you think something should change but there's no issue for it, open one and d
 
 ## Local setup
 
-You need Node.js 22+ and Docker (for a local Postgres — or point `DATABASE_URL` at your own instance). Keep the major version of the `@types/node` devDependency aligned with the lowest Node.js major supported by `engines.node`.
+You need Node.js 22+ (the minimum in `package.json`; CI exercises Node.js 22 and 24 in the [`build-and-test` matrix](./.github/workflows/ci.yml)) and Docker (for a local Postgres — or point `DATABASE_URL` at your own instance). Keep the major version of the `@types/node` devDependency aligned with the lowest Node.js major supported by `engines.node`.
 
 ```bash
 git clone https://github.com/ourdao/ourdao-backend

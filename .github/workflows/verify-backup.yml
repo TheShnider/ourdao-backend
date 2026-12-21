@@ -18,6 +18,11 @@ on:
         required: false
         type: string
 
+# Keep an in-flight verification intact; it should finish checking its backup.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     runs-on: ubuntu-latest

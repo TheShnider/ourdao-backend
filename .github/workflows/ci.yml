@@ -176,15 +176,20 @@ jobs:
         run: npm run build
 
   # #76 — the deployment artifact (the container image) was the one output
-  # with no automated verification. Independent job so a failure here is
-  # attributable at a glance and doesn't block the source gates.
+  # with no automated verification. Each platform gets its own loaded image
+  # so every smoke check below runs natively or under QEMU against Postgres.
   docker-build:
+    name: docker-build (${{ matrix.platform }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
 
     services:
       postgres:
@@ -208,12 +213,21 @@ jobs:
     steps:
       - uses: actions/checkout@d632683dd7b4114ad314bca15554477dd762a938 # v4.2.0
 
+      - name: Start Docker job timer
+        id: docker_job_timer
+        run: echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        if: matrix.platform == 'linux/arm64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
       - uses: docker/setup-buildx-action@3d68780484996aa9d417bb9016193885cdf1f299 # v3.6.0
 
       - name: Build image (no push)
         uses: docker/build-push-action@15560696de535e4014efeff63c48f16952e52dd1 # v6.2.0
         with:
           context: .
+          platforms: ${{ matrix.platform }}
           load: true
           tags: ${{ env.IMAGE }}
           cache-from: type=gha
@@ -467,3 +481,12 @@ jobs:
             docker tag "$IMAGE" "$GHCR_IMAGE:latest"
             docker push "$GHCR_IMAGE:latest"
           fi
+      - name: Report Docker job elapsed time
+        if: always() && steps.docker_job_timer.outcome == 'success'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          STARTED_AT: ${{ steps.docker_job_timer.outputs.started_at }}
+        run: |
+          test -n "$STARTED_AT"
+          elapsed_seconds=$(( $(date +%s) - STARTED_AT ))
+          echo "${PLATFORM} Docker build and smoke checks: ${elapsed_seconds}s" | tee -a "$GITHUB_STEP_SUMMARY"
