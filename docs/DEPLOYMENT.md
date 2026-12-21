@@ -75,6 +75,22 @@ docker run --env-file .env ourdao-backend node dist/worker.js
 docker run --env-file .env ourdao-backend node dist/indexer/reindex.js
 ```
 
+CI publishes the verified `linux/amd64` image to GitHub Container Registry
+(`ghcr.io/ourdao/ourdao-backend`) after its SBOM, vulnerability and smoke
+checks pass. Pull an immutable commit image or a versioned release instead of
+building locally:
+
+```bash
+docker pull ghcr.io/ourdao/ourdao-backend:<commit-sha>
+docker pull ghcr.io/ourdao/ourdao-backend:vX.Y.Z
+```
+
+Pushes to `main` also update `:latest`. Version tags are published with the
+same tag name and must be Docker-compatible semantic versions (for example,
+`v1.2.3`). The image is currently published for `linux/amd64`. After the
+first publish, a repository maintainer must set the GHCR package visibility
+to **Public** to allow unauthenticated pulls.
+
 The supported Node.js runtime is **22** (the `node:22-alpine` base image, `.node-version`, and the `engines.node` field in `package.json`). Node 20 reached end-of-life in April 2026 and is no longer supported (issue #350). CI tests Node 22 and 24.
 
 The image runs as the non-root `node` user with `tini` as PID 1. `tini` handles signal forwarding and zombie reaping — both are required for the worker's graceful shutdown to work. The `HEALTHCHECK` targets `GET /health` (a no-DB liveness check) rather than `/ready` (which does a DB round-trip and reports `503` when the indexer is behind — useful as a readiness probe in an orchestrator, not a container health signal).
