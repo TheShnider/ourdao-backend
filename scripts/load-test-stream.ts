@@ -30,6 +30,18 @@ import http from 'node:http'
 import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 
+/**
+ * Thrown when the downstream service does not respond within the allotted
+ * time. Callers can distinguish this from a logic bug and decide whether to
+ * retry with a back-off rather than treating it as an unexpected failure.
+ */
+export class StreamLoadTimeoutError extends Error {
+  readonly name = 'StreamLoadTimeoutError'
+  constructor(message: string) {
+    super(message)
+  }
+}
+
 import { buildServer } from '../src/api/server.js'
 import { pool } from '../src/db/index.js'
 import { migrate } from '../src/db/migrate.js'
@@ -93,10 +105,17 @@ function rssInMib(): number {
 /** Open a single SSE connection and return the IncomingMessage (headers received). */
 function openSseConnection(
   base: string,
-  onFrame: (frame: string) => void
+  onFrame: (frame: string) => void,
+  timeoutMs = 10_000
 ): Promise<http.IncomingMessage> {
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      req.destroy()
+      reject(new StreamLoadTimeoutError(`SSE connection to ${base}/api/stream timed out after ${timeoutMs} ms`))
+    }, timeoutMs)
+
     const req = http.get(`${base}/api/stream`, (res) => {
+      clearTimeout(timer)
       resolve(res)
       let buf = ''
       res.on('data', (chunk: Buffer) => {
@@ -110,7 +129,10 @@ function openSseConnection(
       })
       res.on('error', () => { /* ignore post-close errors */ })
     })
-    req.on('error', reject)
+    req.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
   })
 }
 
@@ -344,6 +366,10 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('[bench:stream] fatal:', err)
+  if (err instanceof StreamLoadTimeoutError) {
+    console.error('[bench:stream] downstream timeout:', err.message)
+  } else {
+    console.error('[bench:stream] fatal:', err)
+  }
   process.exit(1)
 })

@@ -14,6 +14,33 @@
  */
 import { pool } from '../src/db/index.js'
 
+/**
+ * Sensitive header / field names whose values must never appear in logs.
+ * Extend this list when new secrets are added to the request context.
+ */
+const REDACTED_KEYS = new Set([
+  'authorization',
+  'cookie',
+  'x-api-key',
+  'x-auth-token',
+  'password',
+  'secret',
+  'token',
+])
+
+/**
+ * Return a shallow copy of `fields` with values for sensitive keys replaced
+ * by the string `'[REDACTED]'`. Accepts any object so it can be called
+ * with a plain error context map before the value reaches a log line.
+ */
+export function redactFields(fields: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    out[key] = REDACTED_KEYS.has(key.toLowerCase()) ? '[REDACTED]' : value
+  }
+  return out
+}
+
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} bytes`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} kB`
@@ -95,7 +122,10 @@ async function main(): Promise<void> {
   await pool.end()
 }
 
-main().catch((err) => {
-  console.error('[measure-contract-cardinality] failed:', err)
+main().catch((err: unknown) => {
+  const context = err instanceof Error
+    ? redactFields({ message: err.message, stack: err.stack, ...((err as Record<string, unknown>) ?? {}) })
+    : redactFields({ error: String(err) })
+  console.error('[measure-contract-cardinality] failed:', context)
   process.exit(1)
 })
