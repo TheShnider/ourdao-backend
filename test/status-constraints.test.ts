@@ -3,6 +3,8 @@ import { pool } from '../src/db/index.js'
 import {
   LOAN_PROPOSAL_STATUSES,
   LOAN_STATUSES,
+  NOTIFICATION_TYPES,
+  PROPOSAL_KINDS,
   TREASURY_PROPOSAL_STATUSES,
 } from '../src/types.js'
 import { closeDb, resetDb } from './db.js'
@@ -40,6 +42,22 @@ const CASES: Case[] = [
     values: TREASURY_PROPOSAL_STATUSES,
     insert: (id) =>
       `INSERT INTO treasury_proposals (id, amount, destination, status) VALUES (${id}, 1, 'GDEST', $1)`,
+  },
+  // #726 — closed-set enum columns that were bare TEXT. Their insert sets the
+  // column under test and nothing else that could fail first.
+  {
+    table: 'notifications',
+    constraint: 'notifications_type_check',
+    values: NOTIFICATION_TYPES,
+    insert: () =>
+      `INSERT INTO notifications (address, type, title, message) VALUES ('GADDR', $1, 'title', 'message')`,
+  },
+  {
+    table: 'documents',
+    constraint: 'documents_kind_check',
+    values: PROPOSAL_KINDS,
+    insert: (id) =>
+      `INSERT INTO documents (event_id, proposal_id, kind, caller, ledger) VALUES ('evt-${id}', ${id}, $1, 'GCALLER', 1)`,
   },
 ]
 

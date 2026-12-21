@@ -183,7 +183,7 @@ CREATE INDEX IF NOT EXISTS treasury_proposals_status_idx ON treasury_proposals (
 CREATE TABLE IF NOT EXISTS notifications (
   id         BIGSERIAL PRIMARY KEY,
   address    TEXT NOT NULL,
-  type       TEXT NOT NULL DEFAULT 'info',
+  type       TEXT NOT NULL DEFAULT 'info' CHECK (type IN ('success', 'error', 'warning', 'info')),
   title      TEXT NOT NULL,
   message    TEXT NOT NULL,
   ledger     BIGINT,
@@ -363,7 +363,7 @@ CREATE TABLE IF NOT EXISTS documents (
   id          BIGSERIAL PRIMARY KEY,
   event_id    TEXT NOT NULL UNIQUE,
   proposal_id INTEGER NOT NULL,
-  kind        TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('loan', 'treasury')),
   caller      TEXT NOT NULL,
   ledger      BIGINT NOT NULL,
   tx_hash     TEXT,
