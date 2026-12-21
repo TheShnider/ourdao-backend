@@ -19,9 +19,18 @@ on:
         required: false
         default: ''
 
+# Issue #731: serialize runs so a manual dispatch can't overlap the daily
+# schedule. cancel-in-progress is false so a queued run is never killed midway.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   smoke-test:
     runs-on: ubuntu-latest
+    # Issue #731: a single RPC endpoint with no mock can hang; bound the job
+    # instead of letting it hold a runner for the 360-minute default.
+    timeout-minutes: 15
 
     services:
       postgres:
