@@ -248,22 +248,17 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Issue #730: this is the single vulnerability gate. Any CRITICAL or HIGH
+      # finding not allowlisted in .trivyignore fails the job. The previous
+      # second gate (CRITICAL only, same ignore file, exit-code 1) was a strict
+      # subset of this one, so it could never fail once this step passed, and
+      # it only added scan time. Change the severity policy here and nowhere else.
       - name: Enforce vulnerability policy (fail on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE }}
           format: 'table'
           severity: 'CRITICAL,HIGH'
-          exit-code: '1'
-          ignore-unfixed: false
-          trivyignores: '.trivyignore'
-
-      - name: Enforce vulnerability policy (fail on CRITICAL)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ env.IMAGE }}
-          format: 'table'
-          severity: 'CRITICAL'
           exit-code: '1'
           ignore-unfixed: false
           trivyignores: '.trivyignore'

@@ -2,6 +2,7 @@ import { rpc } from '@stellar/stellar-sdk'
 import { config } from '../config.js'
 import { rpcRateLimitRetriesCounter } from '../api/metrics.js'
 import { getTracer, type Span } from '../telemetry.js'
+import { logger } from '../lib/logger.js'
 
 // Allow http:// for local/standalone RPC while defaulting to secure transport.
 // `headers` (issue #284) lets a managed/private RPC provider (QuickNode and
@@ -72,9 +73,15 @@ export async function withRateLimitRetry<T>(operation: string, fn: () => Promise
       rpcRateLimitRetriesCounter.inc({ operation })
 
       const delay = Math.min(BASE_DELAY_MS * 2 ** attempt, maxBackoffMs)
-      console.warn(
-        `[rpc] ${operation} rate-limited (429), retrying in ${delay}ms (attempt ${attempt + 1}/${maxRetries})`
-      )
+      // Issue #725: structured, so a degraded-RPC burst can be filtered and
+      // aggregated like the rest of the indexer's JSON logs. The operation,
+      // attempt and delay are fields rather than interpolated into msg.
+      logger.warn('[rpc] rate-limited (429), retrying', {
+        operation,
+        attempt: attempt + 1,
+        maxRetries,
+        delayMs: delay,
+      })
 
       await new Promise((resolve) => setTimeout(resolve, delay))
     }

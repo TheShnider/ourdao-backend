@@ -119,7 +119,10 @@ export interface TreasuryProposalRow {
   updated_at: string
 }
 
-export type NotificationType = 'success' | 'error' | 'warning' | 'info'
+// Issue #726: the DB CHECK on notifications.type (schema.sql + migration 0040)
+// must match this list; test/status-constraints.test.ts fails on drift.
+export const NOTIFICATION_TYPES = ['success', 'error', 'warning', 'info'] as const
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 
 export interface NotificationRow {
   id: number
@@ -171,7 +174,10 @@ export interface InterestDistributionRow {
   created_at: string
 }
 
-export type ProposalKind = 'loan' | 'treasury'
+// Issue #726: the DB CHECK on documents.kind (schema.sql + migration 0040)
+// must match this list; test/status-constraints.test.ts fails on drift.
+export const PROPOSAL_KINDS = ['loan', 'treasury'] as const
+export type ProposalKind = (typeof PROPOSAL_KINDS)[number]
 
 export interface DocumentRow {
   id: number
