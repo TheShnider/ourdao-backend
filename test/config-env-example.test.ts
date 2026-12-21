@@ -5,6 +5,21 @@ import { describe, expect, it } from 'vitest'
 const root = fileURLToPath(new URL('..', import.meta.url))
 
 describe('.env.example configuration coverage', () => {
+  it('documents each database pool setting exactly once with its context', () => {
+    const example = readFileSync(`${root}/.env.example`, 'utf8')
+
+    for (const [name, issue] of [
+      ['DB_POOL_MAX', '#152'],
+      ['DB_CONNECTION_TIMEOUT_MS', '#167'],
+      ['DB_STATEMENT_TIMEOUT_MS', '#167'],
+    ]) {
+      expect(example.match(new RegExp(`^${name}=`, 'gm'))).toHaveLength(1)
+      expect(example).toContain(issue)
+    }
+
+    expect(example).toMatch(/budget worker_pool \+ api_instances x \(DB_POOL_MAX \+ 1\) against Postgres\s+# max_connections/)
+  })
+
   it('documents every environment variable read by src/config.ts', () => {
     const source = readFileSync(`${root}/src/config.ts`, 'utf8')
     const example = readFileSync(`${root}/.env.example`, 'utf8')
