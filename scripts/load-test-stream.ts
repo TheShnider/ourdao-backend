@@ -29,6 +29,7 @@
 import http from 'node:http'
 import { performance } from 'node:perf_hooks'
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 
 /**
  * Thrown when the downstream service does not respond within the allotted
@@ -77,6 +78,7 @@ const NOTIFY_BATCH_DELAY_MS = 50
  * above the default pool size (10) is allowed for transient burst queries.
  */
 const MAX_POOL_CONNECTIONS_EXPECTED = 15
+const SSE_CONNECTION_TIMEOUT_MS = 10_000
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -102,20 +104,22 @@ function rssInMib(): number {
   return process.memoryUsage().rss / (1024 * 1024)
 }
 
+export class LoadTestStreamTimeoutError extends StreamLoadTimeoutError {
+  override readonly name = 'LoadTestStreamTimeoutError'
+  constructor(readonly timeoutMs: number) {
+    super(`downstream stream request timed out after ${timeoutMs}ms`)
+  }
+}
+
 /** Open a single SSE connection and return the IncomingMessage (headers received). */
-function openSseConnection(
+export function openSseConnection(
   base: string,
   onFrame: (frame: string) => void,
-  timeoutMs = 10_000
+  timeoutMs = SSE_CONNECTION_TIMEOUT_MS
 ): Promise<http.IncomingMessage> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      req.destroy()
-      reject(new StreamLoadTimeoutError(`SSE connection to ${base}/api/stream timed out after ${timeoutMs} ms`))
-    }, timeoutMs)
-
     const req = http.get(`${base}/api/stream`, (res) => {
-      clearTimeout(timer)
+      clearTimeout(timeout)
       resolve(res)
       let buf = ''
       res.on('data', (chunk: Buffer) => {
@@ -129,9 +133,12 @@ function openSseConnection(
       })
       res.on('error', () => { /* ignore post-close errors */ })
     })
-    req.on('error', (err) => {
-      clearTimeout(timer)
-      reject(err)
+    const timeout = setTimeout(() => {
+      req.destroy(new LoadTestStreamTimeoutError(timeoutMs))
+    }, timeoutMs)
+    req.on('error', (error) => {
+      clearTimeout(timeout)
+      reject(error)
     })
   })
 }
@@ -365,11 +372,13 @@ async function main(): Promise<void> {
   process.exit(0)
 }
 
-main().catch((err) => {
-  if (err instanceof StreamLoadTimeoutError) {
-    console.error('[bench:stream] downstream timeout:', err.message)
-  } else {
-    console.error('[bench:stream] fatal:', err)
-  }
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    if (err instanceof StreamLoadTimeoutError) {
+      console.error('[bench:stream] downstream timeout:', err.message)
+    } else {
+      console.error('[bench:stream] fatal:', err)
+    }
+    process.exit(1)
+  })
+}

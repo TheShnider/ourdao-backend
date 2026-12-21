@@ -13,6 +13,33 @@
  *   npx tsx scripts/measure-contract-cardinality.ts
  */
 import { pool } from '../src/db/index.js'
+import { pathToFileURL } from 'node:url'
+
+const SENSITIVE_LOG_FIELD = /authorization|cookie|headers?|secret|signature|signed.?payload|token/i
+const REDACTED = '[REDACTED]'
+
+function redactValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactValue)
+  if (value === null || typeof value !== 'object') return value
+
+  const redacted: Record<string, unknown> = {}
+  for (const [key, nestedValue] of Object.entries(value)) {
+    redacted[key] = SENSITIVE_LOG_FIELD.test(key) || REDACTED_KEYS.has(key.toLowerCase())
+      ? REDACTED
+      : redactValue(nestedValue)
+  }
+  return redacted
+}
+
+export function logFailure(error: unknown): void {
+  const fields = error instanceof Error
+    ? { name: error.name, message: error.message, ...Object.fromEntries(Object.entries(error)) }
+    : error !== null && typeof error === 'object' && !Array.isArray(error)
+      ? Object.fromEntries(Object.entries(error))
+      : { error }
+
+  console.error('[measure-contract-cardinality] failed:', redactValue(fields))
+}
 
 /**
  * Sensitive header / field names whose values must never appear in logs.
@@ -122,10 +149,9 @@ async function main(): Promise<void> {
   await pool.end()
 }
 
-main().catch((err: unknown) => {
-  const context = err instanceof Error
-    ? redactFields({ message: err.message, stack: err.stack, ...((err as Record<string, unknown>) ?? {}) })
-    : redactFields({ error: String(err) })
-  console.error('[measure-contract-cardinality] failed:', context)
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err: unknown) => {
+    logFailure(err)
+    process.exit(1)
+  })
+}
