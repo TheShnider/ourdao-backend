@@ -27,4 +27,13 @@ describe('verify-backup.yml: report step reflects the verification step outcome 
     expect(reportBlock).not.toMatch(/\$\?/)
     expect(reportBlock).toMatch(/steps\.verify_backup\.outcome/)
   })
+
+  it('serializes scheduled and manual runs without cancelling an active verification', () => {
+    const concurrencyBlock = /^concurrency:\n(?: {2}.*\n)+/m.exec(workflow)?.[0]
+
+    expect(concurrencyBlock, 'top-level concurrency block not found').toBeTruthy()
+    expect(concurrencyBlock).toMatch(/group:\s*\$\{\{\s*github\.workflow\s*\}\}/)
+    expect(concurrencyBlock).toMatch(/cancel-in-progress:\s*false/)
+    expect(workflow).toMatch(/Keep an in-flight verification intact/)
+  })
 })
