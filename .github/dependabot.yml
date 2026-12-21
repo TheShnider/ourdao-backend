@@ -28,3 +28,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Keep Docker image updates grouped; no separate grouping policy is intended.
+    groups:
+      dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

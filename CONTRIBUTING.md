@@ -25,7 +25,7 @@ If you think something should change but there's no issue for it, open one and d
 
 ## Local setup
 
-You need Node.js 20+ and Docker (for a local Postgres — or point `DATABASE_URL` at your own instance).
+You need Node.js 22+ and Docker (for a local Postgres — or point `DATABASE_URL` at your own instance). Keep the major version of the `@types/node` devDependency aligned with the lowest Node.js major supported by `engines.node`.
 
 ```bash
 git clone https://github.com/ourdao/ourdao-backend
@@ -43,29 +43,59 @@ The schema is applied idempotently on boot by both processes, so there's no sepa
 
 ## Running the checks CI runs
 
-CI runs exactly these, and a pull request that fails any of them will not be merged:
+After installing dependencies with `npm ci`, the `build-and-test` job in
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs these checks.
+This list reflects the current workflow; the workflow is the source of truth
+if its checks change.
 
 ```bash
+npm ci
+npm run audit:npm
 npm run lint
 npm run typecheck
-npm test
+npm run audit:schema-drift
+npm run check:migrations
+npm run test:coverage
 npm run build
 ```
 
-**The tests need a real Postgres.** They are not mocked — that's deliberate, because the whole point of this service is its interaction with the database. Set `TEST_DATABASE_URL` to a database you don't mind being written to:
+`npm run audit:npm` wraps the high-severity npm audit check and fails on
+unapproved advisories. Update the
+affected dependency or, for an approved temporary exception, add the required
+notes and expiry to `.nsprc.cjs` as described in
+[`docs/DEPENDENCY-LICENSES.md`](./docs/DEPENDENCY-LICENSES.md).
+
+`npm run audit:schema-drift` compares the schema created from `src/db/schema.sql`
+with the schema produced by replaying migrations. If it fails, update both the
+bootstrap schema and the corresponding migration; the configured Postgres
+account must be allowed to create databases.
+
+`npm run check:migrations` checks migration numbering. Use the next sequential
+version after the highest migration and do not fill the deliberate gaps `0011`
+and `0014`.
+
+**The tests need a real Postgres.** They are not mocked — that's deliberate,
+because the whole point of this service is its interaction with the database.
+The full suite, including `test/migration-dry-run.test.ts`, runs once under
+`npm run test:coverage`; coverage thresholds are enforced from
+`vitest.config.ts`. A coverage failure usually means changed code needs more
+tests; add coverage rather than lowering the thresholds. Set `TEST_DATABASE_URL`
+to a database you don't mind being written to:
 
 ```bash
-TEST_DATABASE_URL=postgres://ourdao:ourdao@localhost:5432/ourdao_test npm test
+TEST_DATABASE_URL=postgres://ourdao:ourdao@localhost:5432/ourdao_test npm run test:coverage
 ```
 
 Each parallel test worker uses its own `test_worker_N` schema and drops it on a clean exit. If a run is killed mid-suite (Ctrl-C, a crashed process), those schemas are left behind. Once no test run is in progress, remove them with `npm run clean:test-schemas`, pointed at the same database (`DATABASE_URL=$TEST_DATABASE_URL npm run clean:test-schemas`).
 
-CI provisions a throwaway `ourdao_test` database as a service container and does exactly this.
+CI provisions a throwaway `ourdao_test` database as a service container.
+Coverage thresholds ratchet — raise them when you can, don't lower them to
+pass.
 
-Two more checks CI runs that aren't in the list above:
-
-- **`npm run test:coverage`** produces a per-file coverage report and enforces the thresholds in `vitest.config.ts`. A change that drops coverage below the floor fails CI. The thresholds ratchet — raise them when you can, don't lower them to pass.
-- **The Docker image is built and smoke-tested** in a separate `docker-build` job (it starts the image against a real Postgres and checks `/health`). The most common way to break it: add a migration and forget that `npm run build` must copy `src/db/schema.sql` and `src/db/migrations/` into `dist/` — the image then starts and fails at runtime. The `build` script already does the copy; don't remove it.
+The separate `docker-build` job builds and smoke-tests the image against a
+real Postgres. A common failure is adding a migration but not including
+`src/db/schema.sql` and `src/db/migrations/` in `dist/`; the `build` script
+already copies them, so don't remove that step.
 
 ## What a good pull request looks like
 
