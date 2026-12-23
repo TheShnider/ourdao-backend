@@ -13,6 +13,12 @@ import { config } from '../config.js'
 // Upper bound on the delay between reconnect attempts (issue #348).
 const MAX_RECONNECT_DELAY_MS = 5000
 
+/** Compute ioredis reconnect delay with full jitter, capped at the reconnect ceiling. */
+export function computeRedisReconnectDelayMs(times: number): number {
+  const baseDelay = Math.min(times * 200, MAX_RECONNECT_DELAY_MS)
+  return Math.random() * baseDelay
+}
+
 let client: Redis | null = null
 // Logged once so a Redis outage doesn't spam the log for every request that
 // falls back to Postgres — see `logConnectionFailureOnce` below. Cleared
@@ -30,20 +36,6 @@ function logConnectionFailureOnce(err: unknown): void {
  * `null` (and creates nothing) when `REDIS_URL` isn't configured — the
  * no-Redis-configured path never opens a socket or attempts a connection.
  */
-export const redis = new Proxy({} as Redis, {
-  get(_target, prop) {
-    const client = getClient()
-    if (!client) {
-      throw new Error('Redis is not configured (REDIS_URL is unset)')
-    }
-    const val = (client as unknown as Record<string, unknown>)[prop as string]
-    if (typeof val === 'function') {
-      return val.bind(client)
-    }
-    return val
-  },
-})
-
 function getClient(): Redis | null {
   if (!config.cache.redisUrl) return null
   if (client) return client
@@ -61,7 +53,7 @@ function getClient(): Redis | null {
     // Issue #348: keep reconnecting with a capped backoff. Returning `null`
     // here used to stop ioredis for good after the first lost connection,
     // leaving the cache dead until the process restarted.
-    retryStrategy: (times) => Math.min(times * 200, MAX_RECONNECT_DELAY_MS),
+    retryStrategy: (times) => computeRedisReconnectDelayMs(times),
   })
 
   client.on('error', (err) => {

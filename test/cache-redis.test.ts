@@ -184,10 +184,35 @@ describe('cache/redis', () => {
 
     const retryStrategy = FakeRedis.lastOptions?.retryStrategy
     expect(retryStrategy).toBeTypeOf('function')
-    expect(retryStrategy!(1)).toBe(200)
-    expect(retryStrategy!(5)).toBe(1000)
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    expect(retryStrategy!(1)).toBe(100)
+    expect(retryStrategy!(5)).toBe(500)
     // Never null (that would stop reconnection for good), and never above the cap.
-    expect(retryStrategy!(1000)).toBe(5000)
+    expect(retryStrategy!(1000)).toBe(2500)
+  })
+
+  it('jitters Redis reconnect delays across retry attempts', async () => {
+    vi.doMock('../src/config.js', () => ({
+      config: { cache: { redisUrl: 'redis://fake:6379', memberCacheTtlSeconds: 30 } },
+    }))
+    const { getOrSetCache } = await import('../src/cache/redis.js')
+    await getOrSetCache('members:list:50', 30, vi.fn().mockResolvedValue([]))
+
+    const retryStrategy = FakeRedis.lastOptions?.retryStrategy
+    expect(retryStrategy).toBeTypeOf('function')
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValueOnce(0.1).mockReturnValueOnce(0.9)
+    const low = retryStrategy!(10)!
+    const high = retryStrategy!(10)!
+    expect(high).toBeGreaterThan(low)
+
+    for (const times of [1, 5, 25, 100, 1000]) {
+      const base = Math.min(times * 200, 5000)
+      randomSpy.mockReturnValueOnce(0.5)
+      const delay = retryStrategy!(times)!
+      expect(delay).toBeGreaterThanOrEqual(0)
+      expect(delay).toBeLessThanOrEqual(base)
+    }
   })
 
   it('resumes caching after a Redis restart and logs the next outage again (issue #348)', async () => {

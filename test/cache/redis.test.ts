@@ -321,9 +321,10 @@ describe('cache/redis', () => {
 
     const retryStrategy = FakeRedis.lastOptions?.retryStrategy
     expect(retryStrategy).toBeTypeOf('function')
-    expect(retryStrategy!(1)).toBe(200)
-    expect(retryStrategy!(5)).toBe(1000)
-    expect(retryStrategy!(1000)).toBe(5000)
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    expect(retryStrategy!(1)).toBe(100)
+    expect(retryStrategy!(5)).toBe(500)
+    expect(retryStrategy!(1000)).toBe(2500)
   })
 
   it('degrades to calling the fetcher when Redis is unreachable, without throwing', async () => {
