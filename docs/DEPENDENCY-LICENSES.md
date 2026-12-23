@@ -91,7 +91,7 @@ Transitive dependencies (dependencies of dependencies) are covered by the licens
 
 ## Baseline: Current Dependency Tree
 
-As of commit 7620d26 (2026-09-24), the repository's transitive dependency tree contains:
+The license counts below are a baseline snapshot of the repository's transitive dependency tree. Dependency counts and license classifications can change as packages are updated, so regenerate this baseline from the lockfile and license-check tooling when documenting a new reference point.
 
 - **MIT:** 259 packages
 - **ISC:** 31 packages
